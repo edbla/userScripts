@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X/Twitter Clean Copy Link (custom embedder)
 // @namespace    https://github.com/userscripts/twitter-clean-copy-link
-// @version      1.1.0
+// @version      1.1.1
 // @description  Overrides "Copy link" on X/Twitter: strips tracking params and rewrites the URL to a configurable embed-friendly domain (fxtwitter, vxtwitter, or your own).
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -182,6 +182,7 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const ICONS = {
     swap: 'M4.5 3.88l4.43 4.12-1.36 1.46L5.5 7.55V16c0 1.1.9 2 2 2H13v2H7.5c-2.21 0-4-1.79-4-4V7.55L1.43 9.46 0 8l4.5-4.12zM19.5 16.45V8c0-1.1-.9-2-2-2H12V4h5.5c2.21 0 4 1.79 4 4v8.45l2.07-1.91L25 16l-4.5 4.12L16 16l1.43-1.46 2.07 1.91z',
+    cog: 'M10.54 1.75h2.92l1.57 2.36c.11.17.32.25.53.21l2.53-.59 2.17 2.17-.59 2.53c-.05.21.04.42.21.53l2.36 1.57v2.92l-2.36 1.57c-.17.11-.26.32-.21.53l.59 2.53-2.17 2.17-2.53-.59c-.21-.05-.42.04-.53.21l-1.57 2.36h-2.92l-1.58-2.36c-.11-.17-.32-.26-.53-.21l-2.53.59-2.17-2.17.59-2.53c.05-.21-.04-.42-.21-.53l-2.35-1.57v-2.92L4.1 8.97c.17-.11.26-.32.21-.53L3.52 5.91l2.17-2.17 2.53.59c.21.05.42-.04.53-.21l1.58-2.37zM12 15c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3z',
     check: 'M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z',
     plus: 'M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z',
   };
@@ -194,6 +195,7 @@
     const g = document.createElementNS(SVG_NS, 'g');
     const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', ICONS[name]);
+    path.setAttribute('fill-rule', 'evenodd');
     g.appendChild(path);
     svg.appendChild(g);
   }
@@ -246,7 +248,7 @@
       root.replaceChildren();
       const all = getAll();
       const cur = getSelected();
-      const head = makeRow(copy, `Embedder: ${all[cur]}`, 'swap', () => {
+      const head = makeRow(copy, 'Embedder settings', 'cog', () => {
         open = !open;
         render();
       });
@@ -309,7 +311,7 @@
     };
 
     render();
-    copy.after(root);
+    items[items.length - 1].after(root); // bottom of the menu
   }
 
   new MutationObserver(() => {
