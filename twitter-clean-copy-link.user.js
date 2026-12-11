@@ -7,8 +7,6 @@
 // @match        https://twitter.com/*
 // @match        https://mobile.twitter.com/*
 // @run-at       document-start
-// @updateURL    https://raw.githubusercontent.com/edbla/userScripts/main/twitter-clean-copy-link.user.js
-// @downloadURL  https://raw.githubusercontent.com/edbla/userScripts/main/twitter-clean-copy-link.user.js
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
