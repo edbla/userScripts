@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X/Twitter Clean Copy Link (custom embedder)
 // @namespace    https://github.com/userscripts/twitter-clean-copy-link
-// @version      1.1.1
+// @version      1.1.2
 // @description  Overrides "Copy link" on X/Twitter: strips tracking params and rewrites the URL to a configurable embed-friendly domain (fxtwitter, vxtwitter, or your own).
 // @match        https://x.com/*
 // @match        https://twitter.com/*
