@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X/Twitter Clean Copy Link (custom embedder)
 // @namespace    https://github.com/userscripts/twitter-clean-copy-link
-// @version      1.0.1
+// @version      1.1.0
 // @description  Overrides "Copy link" on X/Twitter: strips tracking params and rewrites the URL to a configurable embed-friendly domain (fxtwitter, vxtwitter, or your own).
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -130,7 +130,8 @@
 
   function isCopyLinkItem(el) {
     const item = el.closest?.('[role="menuitem"]');
-    if (!item || !item.closest('[data-testid="Dropdown"]')) return null;
+    if (!item || item.closest('[data-ce]') || !item.closest('[data-testid="Dropdown"]')) return null;
+    if (item.dataset.ceCopy) return item;
     return COPY_LINK_RE.test(item.textContent || '') ? item : null;
   }
 
@@ -163,6 +164,157 @@
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', opts));
     document.dispatchEvent(new KeyboardEvent('keydown', opts));
   }
+
+  /* ---------- On-page picker (inside X's share menu) ---------- */
+
+  const css = document.createElement('style');
+  css.textContent = `
+    [data-ce]{cursor:pointer}
+    [data-ce]:hover{background-color:color-mix(in srgb,currentColor 10%,transparent)}
+    [data-ce-input]{background:transparent;border:0;border-bottom:1px solid color-mix(in srgb,currentColor 40%,transparent);
+      color:inherit;font:inherit;outline:none;width:100%;padding:2px 0}
+    [data-ce-x]{margin-left:auto;padding:0 8px;opacity:.55}
+    [data-ce-x]:hover{opacity:1;color:rgb(244,33,46)}
+    [data-ce-sub]{padding-left:12px}
+  `;
+  document.documentElement.appendChild(css);
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICONS = {
+    swap: 'M4.5 3.88l4.43 4.12-1.36 1.46L5.5 7.55V16c0 1.1.9 2 2 2H13v2H7.5c-2.21 0-4-1.79-4-4V7.55L1.43 9.46 0 8l4.5-4.12zM19.5 16.45V8c0-1.1-.9-2-2-2H12V4h5.5c2.21 0 4 1.79 4 4v8.45l2.07-1.91L25 16l-4.5 4.12L16 16l1.43-1.46 2.07 1.91z',
+    check: 'M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z',
+    plus: 'M11 11V4h2v7h7v2h-7v7h-2v-7H4v-2h7z',
+  };
+
+  function setIcon(item, name) {
+    const svg = item.querySelector('svg');
+    if (!svg) return;
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.replaceChildren();
+    const g = document.createElementNS(SVG_NS, 'g');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', ICONS[name]);
+    g.appendChild(path);
+    svg.appendChild(g);
+  }
+
+  function setLabel(item, text) {
+    // Deepest element that holds the visible text.
+    let el = item;
+    const leaves = [...item.querySelectorAll('span')].filter((n) => !n.children.length && n.textContent.trim());
+    el = leaves[leaves.length - 1] || item;
+    el.textContent = text;
+    return el;
+  }
+
+  // Clone X's own "Copy link" row so spacing, fonts and colours match the theme.
+  function makeRow(template, label, icon, onClick) {
+    const row = template.cloneNode(true);
+    row.removeAttribute('data-ce-copy');
+    row.dataset.ce = '1';
+    row.removeAttribute('id');
+    setLabel(row, label);
+    setIcon(row, icon);
+    const stop = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    row.addEventListener('mousedown', stop);
+    row.addEventListener('pointerdown', stop);
+    row.addEventListener('click', (e) => {
+      stop(e);
+      onClick(e);
+    });
+    return row;
+  }
+
+  function enhance(dropdown) {
+    if (dropdown.querySelector('[data-ce-root]')) return;
+    if (Date.now() - lastShareAt > 60000) return;
+    const items = [...dropdown.querySelectorAll('[role="menuitem"]')];
+    const copy =
+      items.find((i) => COPY_LINK_RE.test(i.textContent || '')) ||
+      (Date.now() - lastShareAt < 5000 ? items[0] : null); // first row of the share menu
+    if (!copy) return;
+    copy.dataset.ceCopy = '1';
+
+    const root = document.createElement('div');
+    root.dataset.ceRoot = '1';
+    let open = false;
+
+    const render = () => {
+      root.replaceChildren();
+      const all = getAll();
+      const cur = getSelected();
+      const head = makeRow(copy, `Embedder: ${all[cur]}`, 'swap', () => {
+        open = !open;
+        render();
+      });
+      head.dataset.ce = '1';
+      root.appendChild(head);
+      if (!open) return;
+
+      const custom = getCustom();
+      for (const name of Object.keys(all)) {
+        const row = makeRow(copy, all[name], name === cur ? 'check' : 'swap', () => {
+          GM_setValue(KEY_SELECTED, name);
+          open = false;
+          render();
+        });
+        row.dataset.ceSub = '1';
+        if (name !== cur) row.querySelector('svg')?.style.setProperty('visibility', 'hidden');
+        if (name in custom) {
+          const x = document.createElement('span');
+          x.dataset.ceX = '1';
+          x.textContent = '×';
+          x.title = 'Remove';
+          x.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const c = getCustom();
+            delete c[name];
+            GM_setValue(KEY_CUSTOM, c);
+            render();
+          });
+          row.appendChild(x);
+        }
+        root.appendChild(row);
+      }
+
+      const add = makeRow(copy, 'Add custom host…', 'plus', () => {
+        const label = setLabel(add, '');
+        const input = document.createElement('input');
+        input.dataset.ceInput = '1';
+        input.placeholder = 'fxtwitter.com';
+        input.spellcheck = false;
+        label.appendChild(input);
+        for (const t of ['click', 'mousedown', 'keyup', 'keypress']) input.addEventListener(t, (e) => e.stopPropagation());
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') return; // let X close the menu
+          e.stopPropagation();
+          if (e.key !== 'Enter') return;
+          const host = cleanHost(input.value);
+          if (!host) return;
+          const c = getCustom();
+          c[host] = host;
+          GM_setValue(KEY_CUSTOM, c);
+          GM_setValue(KEY_SELECTED, host);
+          open = false;
+          render();
+        });
+        input.focus();
+      });
+      add.dataset.ceSub = '1';
+      root.appendChild(add);
+    };
+
+    render();
+    copy.after(root);
+  }
+
+  new MutationObserver(() => {
+    for (const d of document.querySelectorAll('[data-testid="Dropdown"]')) enhance(d);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 
   /* ---------- Toast ---------- */
 
