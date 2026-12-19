@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X/Twitter Clean Copy Link (custom embedder)
 // @namespace    https://github.com/userscripts/twitter-clean-copy-link
-// @version      1.1.1
+// @version      1.2.0
 // @description  Overrides "Copy link" on X/Twitter: strips tracking params and rewrites the URL to a configurable embed-friendly domain (fxtwitter, vxtwitter, or your own).
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -100,11 +100,12 @@
       const r = parseStatus(t.closest('a').getAttribute('href'));
       if (r) return r;
     }
-    for (const a of article.querySelectorAll('a[href*="/status/"]')) {
-      const r = parseStatus(a.getAttribute('href'));
-      if (r) return r;
-    }
-    return null;
+    // Some layouts have no <time>: prefer the link to the tweet this page is about.
+    const links = [...article.querySelectorAll('a[href*="/status/"]')]
+      .map((a) => parseStatus(a.getAttribute('href')))
+      .filter(Boolean);
+    const here = parseStatus(location.pathname);
+    return links.find((r) => r.id === here?.id) || links[0] || null;
   }
 
   function currentTweet() {
@@ -113,24 +114,31 @@
 
   /* ---------- Interception ---------- */
 
-  // Remember which tweet's share button was pressed.
-  document.addEventListener(
-    'click',
-    (e) => {
-      const share = e.target.closest?.('[data-testid="share"], button[aria-label="Share post"]');
-      if (share) {
-        lastArticle = share.closest('article');
-        lastShareAt = Date.now();
-      }
-    },
-    true
-  );
+  // X ships two UIs: the older one (timeline) and a newer one (seen on tweet pages).
+  const SHARE_BUTTON = '[data-testid="share"], [data-engagement-action="share"], button[aria-label="Share post"]';
+  const SHARE_MENU = '[data-testid="Dropdown"], [data-share-menu]';
+
+  // Remember which tweet's share button was pressed. The newer menu opens on
+  // pointerdown, so listen for that as well as click (keyboard activation).
+  for (const type of ['pointerdown', 'click']) {
+    window.addEventListener(
+      type,
+      (e) => {
+        const share = e.target.closest?.(SHARE_BUTTON);
+        if (share) {
+          lastArticle = share.closest('article');
+          lastShareAt = Date.now();
+        }
+      },
+      true
+    );
+  }
 
   const COPY_LINK_RE = /copy (link|post link|link to (post|tweet))/i;
 
   function isCopyLinkItem(el) {
     const item = el.closest?.('[role="menuitem"]');
-    if (!item || item.closest('[data-ce]') || !item.closest('[data-testid="Dropdown"]')) return null;
+    if (!item || item.closest('[data-ce]') || !item.closest(SHARE_MENU)) return null;
     if (item.dataset.ceCopy) return item;
     return COPY_LINK_RE.test(item.textContent || '') ? item : null;
   }
@@ -203,7 +211,7 @@
   function setLabel(item, text) {
     // Deepest element that holds the visible text.
     let el = item;
-    const leaves = [...item.querySelectorAll('span')].filter((n) => !n.children.length && n.textContent.trim());
+    const leaves = [...item.querySelectorAll('span, div')].filter((n) => !n.children.length && n.textContent.trim());
     el = leaves[leaves.length - 1] || item;
     el.textContent = text;
     return el;
@@ -315,7 +323,7 @@
   }
 
   new MutationObserver(() => {
-    for (const d of document.querySelectorAll('[data-testid="Dropdown"]')) enhance(d);
+    for (const d of document.querySelectorAll(SHARE_MENU)) enhance(d);
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   /* ---------- Toast ---------- */
